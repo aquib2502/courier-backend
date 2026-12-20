@@ -2,18 +2,24 @@ import { Router } from "express";
 import nodeCron from "node-cron";
 const router = Router();    
 
-import { loginAdmin, getUsersWithOrders, editUserKYCStatus,updateOrderStatus, updateUserDetails, getClubbingDetails, updateManifestStatus, addNote, adminRaiseDispute, editOrderAndRaiseDispute, getNote, giveCredit, resetMonthlyCredit, updateCredit, getAllTransactions, inwardScan } from "../controllers/adminController.js";
+import { loginAdmin, getUsersWithOrders, editUserKYCStatus,updateOrderStatus, updateUserDetails, getClubbingDetails, updateManifestStatus, addNote, adminRaiseDispute, editOrderAndRaiseDispute, getNote, giveCredit, resetMonthlyCredit, updateCredit, getAllTransactions, getTransactionSummary, inwardScan } from "../controllers/adminController.js";
 import Order from "../models/orderModel.js";
+import adminAuth from "../middlewares/adminAuth.js";
+import authMiddleware from "../middlewares/authMiddleware.js";
 
 router.post("/login", loginAdmin);
+
+// The customer site reads the latest note too, so any logged-in user may fetch it.
+router.get('/getNote', authMiddleware, getNote)
+
+// Everything below is for admin staff only.
+router.use(adminAuth);
 
 router.get("/users", getUsersWithOrders);
 
 router.get('/clubbing', getClubbingDetails)
 
 router.post('/addnote', addNote)
-
-router.get('/getNote', getNote)
 
 router.post('/inward-scan', inwardScan)
 
@@ -37,6 +43,8 @@ router.put('/updateorderstatus/:orderId', updateOrderStatus )
 
 router.get('/getAllTransactions', getAllTransactions)
 
+router.get('/transactions/summary', getTransactionSummary)
+
 router.post('/raise-dispute', adminRaiseDispute)
 
 router.patch('/updateKYC/:userId', editUserKYCStatus) // Route to update KYC status
@@ -55,7 +63,8 @@ router.get("/invoices", async (req, res) => {
   try {
     const orders = await Order.find({}, { firstName: 1, lastName: 1, invoiceNo: 1, user: 1 })
       .populate("manifest", "manifestId") // only manifestId from Manifest
-      .populate("user", "_id"); // only _id from User
+      .populate("user", "_id") // only _id from User
+      .lean();
 
     res.json({ success: true, data: orders });
   } catch (error) {

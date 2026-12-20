@@ -8,22 +8,21 @@ import {
    getAllCountries,
    calculateDomesticRate
  } from '../controllers/rateController.js';
- import authMiddleware from '../middlewares/authMiddleware.js';
+ import adminAuth from '../middlewares/adminAuth.js';
  const router = express.Router();
  
  // Seed initial rates
- router.post('/seed', seedRates);
+ router.post('/seed', adminAuth, seedRates);
  
  // Calculate domestic rate
  router.post('/domestic/calculate', calculateDomesticRate);
  
  // CRUD
- router.post('/', authMiddleware, createRate); 
-router.post('/seed', seedRates)       // Create
+ router.post('/', adminAuth, createRate);       // Create
 router.get('/', getAllRates);  
 router.get('/countries', getAllCountries)      // Read
-router.put('/:id', authMiddleware, updateRate);      // Update
-router.delete('/:id', authMiddleware, deleteRate);   // Delete
+router.put('/:id', adminAuth, updateRate);      // Update
+router.delete('/:id', adminAuth, deleteRate);   // Delete
 
 export default router;
 

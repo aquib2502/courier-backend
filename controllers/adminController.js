@@ -178,6 +178,44 @@ const updateUserDetails = async (req, res) => {
   }
 };
 
+// Totals across every matching clubbing, not just the page being shown
+const getClubbingSummary = async (query) => {
+  const [totals] = await Clubbing.aggregate([
+    { $match: query },
+    { $lookup: { from: Order.collection.name, localField: "clubbedOrders", foreignField: "_id", as: "orders" } },
+    { $lookup: { from: User.collection.name, localField: "userIds", foreignField: "_id", as: "users" } },
+    {
+      $group: {
+        _id: null,
+        clubbings: { $sum: 1 },
+        orders: { $sum: { $size: "$orders" } },
+        users: { $sum: { $size: "$users" } },
+        value: {
+          $sum: {
+            $sum: {
+              $map: {
+                input: "$orders",
+                as: "order",
+                in: {
+                  $sum: {
+                    $map: {
+                      input: { $ifNull: ["$$order.productItems", []] },
+                      as: "item",
+                      in: { $multiply: ["$$item.productPrice", "$$item.productQuantity"] },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    { $project: { _id: 0 } },
+  ]);
+  return totals || { clubbings: 0, orders: 0, users: 0, value: 0 };
+};
+
 const getClubbingDetails = async (req, res) => {
   try {
     const { date, startDate, endDate, search } = req.query;
@@ -260,16 +298,28 @@ const getClubbingDetails = async (req, res) => {
       }
     }
 
-    const clubbingDetails = await Clubbing.find(query)
-      .sort({ createdAt: -1 })
+    // Without `limit` every match is returned (used by export)
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 0, 0), 200);
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+
+    let find = Clubbing.find(query)
+      .sort({ createdAt: -1, _id: -1 })
       .populate("userIds", "fullname email")
-      .populate("clubbedOrders");
+      .populate("clubbedOrders")
+      .lean();
+    if (limit) find = find.skip((page - 1) * limit).limit(limit);
+
+    const [clubbingDetails, summary] = await Promise.all([
+      find,
+      limit ? getClubbingSummary(query) : null,
+    ]);
 
     res.status(200).json({
       success: true,
       message: "Clubbing details fetched successfully",
       data: clubbingDetails,
-      totalCount: clubbingDetails.length
+      totalCount: summary ? summary.clubbings : clubbingDetails.length,
+      ...(summary && { summary }),
     });
   } catch (error) {
     console.error("Error fetching clubbing details:", error);
@@ -544,14 +594,30 @@ const resetMonthlyCredit = async () => {
   }
 };
 
+// Filters: userId and status. Without `limit` every match is returned (export).
 const getAllTransactions = async (req, res) => {
   try {
-    const transactions = await Transaction.find({}).populate('user', 'fullname email mobile');
+    const { userId, status } = req.query;
+    const query = {};
+    if (userId) query.user = userId;
+    if (status && status !== 'all') query.status = status;
+
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 0, 0), 200);
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+
+    let find = Transaction.find(query).populate('user', 'fullname email mobile').lean();
+    if (limit) find = find.sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit);
+
+    const [transactions, totalCount] = await Promise.all([
+      find,
+      limit ? Transaction.countDocuments(query) : null,
+    ]);
 
     return res.status(200).json({
       success: true,
       message: 'Transactions fetched successfully',
-      data: transactions
+      data: transactions,
+      totalCount: totalCount ?? transactions.length,
     });
   } catch (error) {
     console.error('Error fetching transactions:', error);
@@ -559,6 +625,50 @@ const getAllTransactions = async (req, res) => {
       success: false,
       message: 'Error fetching transactions'
     });
+  }
+};
+
+// Overall totals plus one row per user, so the screen never loads every transaction
+export const getTransactionSummary = async (req, res) => {
+  try {
+    const { status, search } = req.query;
+
+    const userMatch = {};
+    if (search && search.trim()) {
+      const regex = new RegExp(search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      userMatch.$or = [{ 'user.fullname': regex }, { 'user.email': regex }];
+    }
+
+    const [byStatus, users] = await Promise.all([
+      Transaction.aggregate([
+        { $group: { _id: '$status', count: { $sum: 1 }, amount: { $sum: '$amount' } } },
+      ]),
+      Transaction.aggregate([
+        { $match: status && status !== 'all' ? { status } : {} },
+        { $group: { _id: '$user', count: { $sum: 1 }, first: { $min: '$_id' } } },
+        { $lookup: { from: User.collection.name, localField: '_id', foreignField: '_id', as: 'user' } },
+        { $unwind: '$user' },
+        { $match: userMatch },
+        { $sort: { first: 1 } },
+        { $project: { _id: 0, count: 1, user: { _id: 1, fullname: 1, email: 1, mobile: 1 } } },
+      ]),
+    ]);
+
+    const counts = Object.fromEntries(byStatus.map((group) => [group._id, group]));
+    res.status(200).json({
+      success: true,
+      summary: {
+        total: byStatus.reduce((sum, group) => sum + group.count, 0),
+        pending: counts.PENDING?.count || 0,
+        completed: counts.COMPLETED?.count || 0,
+        refunded: counts.REFUNDED?.count || 0,
+        revenue: counts.COMPLETED?.amount || 0,
+      },
+      users,
+    });
+  } catch (error) {
+    console.error('Error fetching transaction summary:', error);
+    res.status(500).json({ success: false, message: 'Error fetching transactions' });
   }
 };
 

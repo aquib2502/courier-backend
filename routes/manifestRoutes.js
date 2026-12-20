@@ -9,6 +9,8 @@ import {
   getAllManifests
 } from '../controllers/manifestController.js';
 
+import adminAuth from '../middlewares/adminAuth.js';
+
 const router = express.Router();
 
 // Create new manifest
@@ -16,7 +18,7 @@ router.post('/create', createManifest);
 
 // Get all manifests for a user
 
-router.get('/getallmanifest', getAllManifests)
+router.get('/getallmanifest', adminAuth, getAllManifests)
 
 router.get('/user/:userId', getManifestsByUser);
 

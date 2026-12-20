@@ -11,6 +11,7 @@ import {
   uploadImages,
 } from '../controllers/blogs.controller.js';
 import upload from '../middlewares/upload.js';
+import adminAuth from '../middlewares/adminAuth.js';
 
 /**
  * Image Upload Route
@@ -18,6 +19,7 @@ import upload from '../middlewares/upload.js';
  */
 router.post(
   "/upload",
+  adminAuth,
   upload.fields([
     { name: "featuredImage", maxCount: 1 },
     { name: "gallery", maxCount: 10 },
@@ -30,11 +32,11 @@ router.post(
 /**
  * Admin Routes
  */
-router.post("/", createBlog);
-router.get("/admin", getBlogs);
-router.get("/admin/:id", getBlogById);
-router.put("/:id", updateBlog);
-router.delete("/:id", deleteBlog);
+router.post("/", adminAuth, createBlog);
+router.get("/admin", adminAuth, getBlogs);
+router.get("/admin/:id", adminAuth, getBlogById);
+router.put("/:id", adminAuth, updateBlog);
+router.delete("/:id", adminAuth, deleteBlog);
 
 /**
  * Frontend Routes

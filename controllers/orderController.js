@@ -441,42 +441,68 @@ const buildOrderQuery = (queryParams) => {
   return query;
 };
 
+// Attach the club name (if any) to each order
+const withClubInfo = async (orders) => {
+  const clubbings = await Clubbing.find({ clubbedOrders: { $in: orders.map((o) => o._id) } })
+    .select('clubName clubbedOrders')
+    .lean();
+
+  const orderClubMap = {};
+  for (const club of clubbings) {
+    for (const oid of club.clubbedOrders) {
+      orderClubMap[oid.toString()] = club.clubName;
+    }
+  }
+
+  return orders.map((order) => {
+    const clubName = orderClubMap[order._id.toString()] || null;
+    return { ...order, clubInfo: { clubbed: Boolean(clubName), clubName } };
+  });
+};
+
+// Count orders per status in the database instead of loading them all
+const countByStatus = async (query) => {
+  const groups = await Order.aggregate([
+    { $match: query },
+    { $group: { _id: '$orderStatus', count: { $sum: 1 } } },
+  ]);
+
+  const statusCounts = {};
+  let total = 0;
+  for (const group of groups) {
+    statusCounts[group._id] = group.count;
+    total += group.count;
+  }
+  return { total, statusCounts };
+};
+
+// Without `limit` every matching order is returned (used by export and scanning).
+// With `page` and `limit` only that page is returned, plus totals for all matches.
+const listOrders = async (queryParams) => {
+  const query = buildOrderQuery(queryParams);
+  const limit = Math.min(Math.max(parseInt(queryParams.limit, 10) || 0, 0), 500);
+  const page = Math.max(parseInt(queryParams.page, 10) || 1, 1);
+
+  let find = Order.find(query)
+    .populate('user', 'fullname mobile')
+    .populate('manifest', 'manifestId status')
+    .sort({ createdAt: -1, _id: -1 })
+    .lean();
+
+  if (!limit) {
+    const data = await withClubInfo(await find);
+    return { data, totalCount: data.length };
+  }
+
+  find = find.skip((page - 1) * limit).limit(limit);
+  const [orders, { total, statusCounts }] = await Promise.all([find, countByStatus(query)]);
+
+  return { data: await withClubInfo(orders), totalCount: total, statusCounts, page, limit };
+};
+
 const getTotalOrderCount = async (req, res) => {
   try {
-    const query = buildOrderQuery(req.query);
-
-    // Fetch orders matching query with populated user and manifest fields
-    const orders = await Order.find(query)
-      .populate('user', 'fullname mobile')
-      .populate('manifest', 'manifestId status')
-      .sort({ createdAt: -1 });
-
-    const orderIds = orders.map((o) => o._id);
-    const clubbings = await Clubbing.find({ clubbedOrders: { $in: orderIds } }).select(
-      'clubName clubbedOrders'
-    );
-
-    const orderClubMap = {};
-    for (const club of clubbings) {
-      for (const oid of club.clubbedOrders) {
-        orderClubMap[oid.toString()] = club.clubName;
-      }
-    }
-
-    const ordersWithClubInfo = orders.map((order) => {
-      const plain = order.toObject();
-      const clubName = orderClubMap[order._id.toString()] || null;
-      return {
-        ...plain,
-        clubInfo: clubName ? { clubbed: true, clubName } : { clubbed: false, clubName: null },
-      };
-    });
-
-    res.status(200).json({
-      success: true,
-      data: ordersWithClubInfo,
-      totalCount: ordersWithClubInfo.length
-    });
+    res.status(200).json({ success: true, ...(await listOrders(req.query)) });
   } catch (error) {
     console.error('Error getting total order count:', error);
     res.status(500).json({
@@ -486,45 +512,9 @@ const getTotalOrderCount = async (req, res) => {
   }
 };
 
-
-
-
 const getAllOrders = async (req, res) => {
   try {
-    const query = buildOrderQuery(req.query);
-
-    const orders = await Order.find(query)
-      .populate('user', 'fullname mobile')
-      .populate('manifest', 'manifestId status')
-      .sort({ createdAt: -1 });
-
-    const orderIds = orders.map((o) => o._id);
-    const clubbings = await Clubbing.find({ clubbedOrders: { $in: orderIds } }).select(
-      'clubName clubbedOrders'
-    );
-
-    const orderClubMap = {};
-    for (const club of clubbings) {
-      for (const oid of club.clubbedOrders) {
-        orderClubMap[oid.toString()] = club.clubName;
-      }
-    }
-
-    const ordersWithClubInfo = orders.map((order) => {
-      const plain = order.toObject();
-      const clubName = orderClubMap[order._id.toString()] || null;
-      return {
-        ...plain,
-        clubInfo: clubName
-          ? { clubbed: true, clubName }
-          : { clubbed: false, clubName: null },
-      };
-    });
-
-    res.status(200).json({
-      success: true,
-      data: ordersWithClubInfo,
-    });
+    res.status(200).json({ success: true, ...(await listOrders(req.query)) });
   } catch (error) {
     console.error('Error retrieving orders:', error);
     res.status(500).json({
@@ -534,6 +524,14 @@ const getAllOrders = async (req, res) => {
   }
 };
 
+const getOrderStats = async (req, res) => {
+  try {
+    res.status(200).json({ success: true, ...(await countByStatus(buildOrderQuery(req.query))) });
+  } catch (error) {
+    console.error('Error getting order stats:', error);
+    res.status(500).json({ success: false, message: 'Failed to get order stats' });
+  }
+};
 
 const clubOrders = async (req, res) => {
   try {
@@ -814,4 +812,4 @@ const getOrderDetails = async (req, res) => {
 };
 
 
-export { createOrder, updateOrderStatus, updateDisputeStatus, getTotalOrderCount, getAllOrders, clubOrders, getDisputedOrders, getOrderDetails };
+export { createOrder, updateOrderStatus, updateDisputeStatus, getTotalOrderCount, getAllOrders, clubOrders, getDisputedOrders, getOrderDetails, getOrderStats };

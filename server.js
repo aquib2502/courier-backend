@@ -1,4 +1,5 @@
 import express from 'express';
+import compression from 'compression';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import connectDb from './db_config/dbConfig.js';
@@ -14,6 +15,7 @@ import { initializeSocket } from './utils/socket.js';
 import http, { Server } from 'http';
 import notificationRoutes from './routes/notificationRoutes.js';
 import cookieParser from 'cookie-parser';
+import adminAuth from './middlewares/adminAuth.js';
 import walletRoutes from './routes/walletRoutes.js'
 import trackingRoutes from './routes/trackingRoutes.js';
 const __filename = fileURLToPath(import.meta.url);
@@ -60,6 +62,7 @@ app.use(cors({
   credentials: true, // allow cookies to be sent
 }));
 
+app.use(compression());
 app.use(cookieParser());
 app.use(express.json());
 
@@ -69,7 +72,7 @@ app.get('/', (req, res) => {
 
 import domesticAdminRoutes from './modules/domestic/routes/domesticAdminRoutes.js';
 
-app.use('/api/domestic-admin', domesticAdminRoutes); 
+app.use('/api/domestic-admin', adminAuth, domesticAdminRoutes);
 
 app.use('/api/user', userRoutes )
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
