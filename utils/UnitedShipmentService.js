@@ -331,17 +331,17 @@ const buildDraftPayload = (orderData, serviceCode, destCountryCode, userDoc = nu
     business_type: 'customer',
     ref_number: refNumber,
     shipper: {
-      company_name: 'AS ENTERPRICES',
-      contact_person: 'AS ENTERPRICES',
-      address_line1: '9TH FLOORM1818 MTR RNO B, SAGBAUG SNEHSAGAR',
+      company_name: 'J H ENTERPRISES',
+      contact_person: 'Hasan Rafiq Jiwrak',
+      address_line1: 'SHOP NO 01 Mumbai THE GREAT INDIRA NAGAR MAROL',
       address_line2: 'MUMBAI',
       pincode: '400059',
       city: 'Mumbai',
       state: normalizeIndianState(orderData.pickupAddressState || 'MH'),
       phone_number: shipperPhone,
-      email: 'shipping@asenterprises.com',
+      email: 'patelhussain620@gmail.com',
       kyc_type: 'GST (Normal)',
-      kyc_number: '27GWAPS7865D1Z1'
+      kyc_number: '27BQMPJ7505C1ZW'
     },
     consignee: {
       name: getFullName(),
@@ -424,9 +424,8 @@ const downloadAndSaveLabel = async (awbNumber, token) => {
  * Main United Worldwide Shipment Booking Service
  * Implements intelligent carrier selection and fallback:
  * For USA + Premium Self:
- *   1. Check if United Post (POST-US) is available and weight <= 5.0 kg
- *   2. If yes, book with POST-US
- *   3. If unavailable, rejected, or weight > 5.0 kg, automatically fallback to Prior Post (PRIORITY-POST-US)
+ *   1. Try United Post (POST-US) first
+ *   2. If POST-US fails, automatically fallback to Classic US (CLASSIC-US)
  */
 export const UnitedCallShipmentAPI = async (orderData) => {
   const config = getUWCConfig();
@@ -460,53 +459,21 @@ export const UnitedCallShipmentAPI = async (orderData) => {
 
   if (destCountry === 'US') {
     if (isPremiumSelf) {
-      // Default every Premium Self booking to Priority Post US (PRIORITY-POST-US)
+      // First priority: POST-US; fallback to CLASSIC-US if POST-US fails
       candidateServices = [
         {
-          code: 'PRIORITY-POST-US',
-          name: 'UNITED PRIOR POST',
-          courier: 'EC01',
-          network: 'USPS ONLY'
+          code: 'POST-US',
+          name: 'UNITED POST',
+          courier: 'GOFO',
+          network: 'GOFO ONLY'
+        },
+        {
+          code: 'CLASSIC-US',
+          name: 'UNITED CLASSIC US',
+          courier: 'UNITED',
+          network: 'CLASSIC'
         }
       ];
-
-      /*
-      // --- COMMENTED OUT: Check POST-US as first preference before Prior Post ---
-      // User's previous rule:
-      // First check whether United Post (POST-US, GOFO, max 5kg) is available.
-      // If yes, book from that.
-      // If no, book from Prior Post (PRIORITY-POST-US, EC01/USPS, max 6kg).
-      const availableServices = await getUWCAvailableServices();
-      const isUnitedPostEnabled = !availableServices || availableServices.some(s => s.service_code === 'POST-US');
-
-      if (isUnitedPostEnabled && weight <= 5.0) {
-        candidateServices = [
-          {
-            code: 'POST-US',
-            name: 'UNITED POST',
-            courier: 'GOFO',
-            network: 'GOFO ONLY'
-          },
-          {
-            code: 'PRIORITY-POST-US',
-            name: 'UNITED PRIOR POST',
-            courier: 'EC01',
-            network: 'USPS ONLY'
-          }
-        ];
-      } else {
-        console.log(`[UWC] United Post not candidate (enabled=${isUnitedPostEnabled}, weight=${weight}kg). Using Prior Post directly.`);
-        candidateServices = [
-          {
-            code: 'PRIORITY-POST-US',
-            name: 'UNITED PRIOR POST',
-            courier: 'EC01',
-            network: 'USPS ONLY'
-          }
-        ];
-      }
-      // --------------------------------------------------------------------------
-      */
     } else {
       // Default USA mapping (e.g. Ground or Express)
       candidateServices = [
