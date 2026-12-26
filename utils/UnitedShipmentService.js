@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import moment from 'moment';
 import User from '../models/userModel.js';
+import { findShipperProfile } from './shipperProfiles.js';
 
 // Configuration
 const getUWCConfig = () => ({
@@ -323,6 +324,21 @@ const buildDraftPayload = (orderData, serviceCode, destCountryCode, userDoc = nu
     orderData.phone;
   const consigneePhone = validateAndCleanMobileNumber(customerPhone, destCountryCode, 'Consignee mobile number');
 
+  // Users with a registered profile ship under their own details; everyone else under J H ENTERPRISES
+  const shipper = findShipperProfile(userDoc) || {
+    company_name: 'J H ENTERPRISES',
+    contact_person: 'Hasan Rafiq Jiwrak',
+    address_line1: 'SHOP NO 01 Mumbai THE GREAT INDIRA NAGAR MAROL',
+    address_line2: 'MUMBAI',
+    pincode: '400059',
+    city: 'Mumbai',
+    state: normalizeIndianState(orderData.pickupAddressState || 'MH'),
+    phone_number: shipperPhone,
+    email: 'patelhussain620@gmail.com',
+    kyc_type: 'GST (Normal)',
+    kyc_number: '27BQMPJ7505C1ZW'
+  };
+
   return {
     service_code: serviceCode,
     delivery_destination: destCountryCode,
@@ -330,19 +346,7 @@ const buildDraftPayload = (orderData, serviceCode, destCountryCode, userDoc = nu
     reason_for_export: 'commercial',
     business_type: 'customer',
     ref_number: refNumber,
-    shipper: {
-      company_name: 'J H ENTERPRISES',
-      contact_person: 'Hasan Rafiq Jiwrak',
-      address_line1: 'SHOP NO 01 Mumbai THE GREAT INDIRA NAGAR MAROL',
-      address_line2: 'MUMBAI',
-      pincode: '400059',
-      city: 'Mumbai',
-      state: normalizeIndianState(orderData.pickupAddressState || 'MH'),
-      phone_number: shipperPhone,
-      email: 'patelhussain620@gmail.com',
-      kyc_type: 'GST (Normal)',
-      kyc_number: '27BQMPJ7505C1ZW'
-    },
+    shipper,
     consignee: {
       name: getFullName(),
       contact_person: getFullName(),
