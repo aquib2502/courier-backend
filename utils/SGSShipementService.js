@@ -283,11 +283,13 @@ const SHIPGLOBAL_SERVICE_CODES = {
     "first class": "ShipGlobal First Class",
     "premium": "ShipGlobal Premium",
     "special": "ShipGlobal Special",
+    "ca post special": "ShipGlobal CA Post Special",
   },
 
   // Australia
   AU: {
     "direct": "ShipGlobal Direct",
+    "au post special": "ShipGlobal AU Post Special",
   },
 
   // ===========================
@@ -374,8 +376,12 @@ function getAlpha2CountryCode(countryName) {
 function getShipGlobalServiceCode(countryCode, selectedService) {
   const lowerService = (selectedService || "").toLowerCase();
 
+  // Post Special (Canada and Australia only)
+  if (countryCode === "CA" && lowerService.includes("ca post special")) return "ShipGlobal CA Post Special";
+  if (countryCode === "AU" && lowerService.includes("au post special")) return "ShipGlobal AU Post Special";
+
   // 🔥 Premium rule (only dpd)
-  if (lowerService.includes("premium dpd")) return "ShipGlobal Premium DPD";
+  if (lowerService.includes("premium dpd")) return countryCode === "CA" ? "ShipGlobal Premium" : "ShipGlobal Premium DPD";
 
   // 🌍 Global fallback keywords
   if (lowerService.includes("worldwide")) return "ShipGlobal Worldwide";
@@ -407,15 +413,10 @@ export const ShipGlobalShipmentCallApi = async (orderData) => {
   const countryCode = getAlpha2CountryCode(orderData.country);
   if (!countryCode) throw new Error(`Country code not found for "${orderData.country}"`);
 
- let serviceCode = getShipGlobalServiceCode(
+ const serviceCode = getShipGlobalServiceCode(
   countryCode,
   orderData.shippingPartner?.name || orderData.selectedService
 );
-
-// ✨ Force Canada service
-if (countryCode === "CA") {
-  serviceCode = "ShipGlobal First Class";
-}
 
   if (!serviceCode) {
     throw new Error(
@@ -491,7 +492,7 @@ if (countryCode === "CA") {
   // ===========================
   try {
    // STEP 3️⃣ - Add Order
-let addOrderResponse = await axios.post(
+const addOrderResponse = await axios.post(
   "https://app.shipglobal.in/apiv1/order/add",
   shipmentPayload,
   { headers, validateStatus: () => true }
@@ -500,24 +501,8 @@ let addOrderResponse = await axios.post(
 console.log("==== AddOrder Response ====");
 console.log(addOrderResponse.data);
 
-let data = addOrderResponse.data || {};
-let success = data.success === true || data.success === "true";
-
-// 🚨 If failed and country is Canada, retry with ShipGlobal Direct
-if (!success && countryCode === "CA") {
-  console.log("Retrying Canada order with 'ShipGlobal Direct'...");
-
-  shipmentPayload.service = "ShipGlobal Direct";
-
-  addOrderResponse = await axios.post(
-    "https://app.shipglobal.in/apiv1/order/add",
-    shipmentPayload,
-    { headers, validateStatus: () => true }
-  );
-
-  data = addOrderResponse.data || {};
-  success = data.success === true || data.success === "true";
-}
+const data = addOrderResponse.data || {};
+const success = data.success === true || data.success === "true";
 
     const trackingNo = data.order?.tracking || null;
 

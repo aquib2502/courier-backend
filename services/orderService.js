@@ -52,6 +52,25 @@ export const generateSerialNumber = async () => {
   return `TTE${paddedCount}`;
 };
 
+// Takes the amount from the wallet first and the rest from credit. The balance is
+// read again here because it can change while the carrier call is running.
+const chargeForBooking = async (userId, amount) => {
+  const user = await User.findById(userId);
+  const fromWallet = Math.min(user.walletBalance, amount);
+
+  const updated = await User.findByIdAndUpdate(
+    userId,
+    { $inc: { walletBalance: -fromWallet, usedCredit: amount - fromWallet } },
+    { new: true }
+  );
+
+  return {
+    paymentMethod: fromWallet >= amount ? "Wallet" : "Credit",
+    walletBalance: updated.walletBalance,
+    usedCredit: updated.usedCredit,
+  };
+};
+
 const updateTrackingInBackground = async (newOrder) => {
   try {
     const partnerName = newOrder.shippingPartner?.name || "";
@@ -196,23 +215,6 @@ export const createOrderService = async (payload) => {
     );
   }
 
-  let remainingAmount = totalAmount;
-
-  if (availableWallet >= remainingAmount) {
-    userDoc.walletBalance -= remainingAmount;
-    remainingAmount = 0;
-  } else {
-    remainingAmount -= availableWallet;
-    userDoc.walletBalance = 0;
-  }
-
-  if (remainingAmount > 0) {
-    userDoc.usedCredit =
-      (userDoc.usedCredit || 0) + remainingAmount;
-  }
-
-  await userDoc.save();
-
   let shipmentDetails = {
     trackingNumber: null,
     awbNumber: null,
@@ -333,6 +335,10 @@ export const createOrderService = async (payload) => {
     }
   }
 
+  // Charge only once the carrier has accepted the shipment
+  const { paymentMethod, walletBalance, usedCredit } =
+    await chargeForBooking(userDoc._id, totalAmount);
+
   newOrder.shipmentDetails = shipmentDetails;
   newOrder.lastMileAWB = shipmentDetails.awbNumber;
 
@@ -340,11 +346,6 @@ export const createOrderService = async (payload) => {
 
   const merchantOrderId =
     generateMerchantOrderId();
-
-  const paymentMethod =
-    availableWallet >= totalAmount
-      ? "Wallet"
-      : "Credit";
 
   const transaction = new Transaction({
     user: userDoc._id,
@@ -364,8 +365,8 @@ export const createOrderService = async (payload) => {
     statusCode: 201,
     message: "Order created successfully!",
     data: newOrder,
-    walletBalance: userDoc.walletBalance,
-    usedCredit: userDoc.usedCredit,
+    walletBalance,
+    usedCredit,
   };
 };
 
@@ -416,23 +417,6 @@ export const bookDraftOrderService = async (orderId) => {
       "Insufficient wallet balance or credit limit"
     );
   }
-
-  let remainingAmount = totalAmount;
-
-  if (availableWallet >= remainingAmount) {
-    userDoc.walletBalance -= remainingAmount;
-    remainingAmount = 0;
-  } else {
-    remainingAmount -= availableWallet;
-    userDoc.walletBalance = 0;
-  }
-
-  if (remainingAmount > 0) {
-    userDoc.usedCredit =
-      (userDoc.usedCredit || 0) + remainingAmount;
-  }
-
-  await userDoc.save();
 
   let shipmentDetails = {
     trackingNumber: null,
@@ -532,6 +516,10 @@ export const bookDraftOrderService = async (orderId) => {
     }
   }
 
+  // Charge only once the carrier has accepted the shipment
+  const { paymentMethod, walletBalance, usedCredit } =
+    await chargeForBooking(userDoc._id, totalAmount);
+
   order.shipmentDetails = shipmentDetails;
   order.lastMileAWB = shipmentDetails.awbNumber;
 
@@ -542,11 +530,6 @@ export const bookDraftOrderService = async (orderId) => {
 
   const merchantOrderId =
     generateMerchantOrderId();
-
-  const paymentMethod =
-    availableWallet >= totalAmount
-      ? "Wallet"
-      : "Credit";
 
   await Transaction.create({
     user: userDoc._id,
